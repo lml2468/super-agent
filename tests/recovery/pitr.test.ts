@@ -26,9 +26,14 @@ import type { TrustedPublisher } from "../../apps/connector-host/src/publish.ts"
 import { hashJson } from "../../packages/internal-protocol/src/digest.ts";
 
 const exec = promisify(execFile);
-const dockerHost = () => process.env.SUPER_AGENT_TEST_DOCKER_HOST ?? "unix:///run/codex-docker/docker.sock";
+
+function dockerArgs(args: string[]) {
+  const host = process.env.SUPER_AGENT_TEST_DOCKER_HOST;
+  return host ? ["--host", host, ...args] : args;
+}
 
 function dockerEnv() {
+  if (!process.env.SUPER_AGENT_TEST_DOCKER_HOST) return process.env;
   const env = { ...process.env };
   for (const name of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) delete env[name];
   return env;
@@ -43,7 +48,7 @@ function docker(container: string, utility: string, args: string[], input?: stri
   const script = tools[utility as keyof typeof tools];
   if (!script) throw new Error("Unsupported MySQL recovery utility");
   return new Promise((resolve, reject) => {
-    const process = spawn("docker", ["--host", dockerHost(), "exec", "-i", container, "sh", "-c", script, utility, ...args], {
+    const process = spawn("docker", dockerArgs(["exec", "-i", container, "sh", "-c", script, utility, ...args]), {
       env: dockerEnv(), stdio: ["pipe", "pipe", "pipe"], signal: AbortSignal.timeout(20_000),
     });
     let output = "";
@@ -164,7 +169,7 @@ test("a real MySQL backup and binary log rewind keeps restored authorization clo
     let replay: string;
     if (client) {
       const path = join(root, start.file);
-      await exec("docker", ["--host", dockerHost(), "cp", `${container}:/var/lib/mysql/${start.file}`, path], {
+      await exec("docker", dockerArgs(["cp", `${container}:/var/lib/mysql/${start.file}`, path]), {
         env: dockerEnv(), timeout: 20_000,
       });
       replay = (await exec(client, [...binlogArgs, path], { timeout: 20_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
