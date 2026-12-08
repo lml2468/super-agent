@@ -1,0 +1,14 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${SUPER_AGENT_MYSQL_ROOT_PASSWORD:?configure a local root password}
+      MYSQL_DATABASE: super_agent
+      MYSQL_USER: super_agent
+      MYSQL_PASSWORD: ${SUPER_AGENT_MYSQL_PASSWORD:?configure a local application password}
+    ports:
+      - "127.0.0.1:33306:3306"
+    volumes:
+      - mysql_dev:/var/lib/mysql
+volumes:
+  mysql_dev:

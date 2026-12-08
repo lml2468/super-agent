@@ -1,0 +1,57 @@
+x-role: &role
+  image: super-agent-isolation-local
+  build:
+    context: ..
+    dockerfile: deploy/isolation-probe.Dockerfile
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  credential:
+    <<: *role
+    command: [init]
+    network_mode: none
+    volumes: [credential:/credential]
+  control:
+    <<: *role
+    command: [control]
+    networks: [control_edge]
+    healthcheck:
+      test: [CMD, node, probe.mjs, health]
+      interval: 1s
+      timeout: 2s
+      retries: 10
+  provider:
+    <<: *role
+    command: [provider]
+    networks: [provider_write]
+    volumes: [credential:/credential:ro]
+    depends_on:
+      credential:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, probe.mjs, health]
+      interval: 1s
+      timeout: 2s
+      retries: 10
+  connector:
+    <<: *role
+    command: [connector]
+    profiles: [probe]
+    networks: [control_edge]
+  executor:
+    <<: *role
+    command: [executor]
+    profiles: [probe]
+    networks: [control_edge, provider_write]
+    volumes: [credential:/credential:ro]
+
+networks:
+  control_edge:
+    internal: true
+  provider_write:
+    internal: true
+
+volumes:
+  credential:

@@ -1,0 +1,35 @@
+{
+  "name": "super-agent",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test 'tests/unit/**/*.test.ts'",
+    "test:mysql": "node --test --test-concurrency=1 'tests/mysql/**/*.test.ts'",
+    "check": "pnpm typecheck && pnpm test && pnpm test:dsh",
+    "migrate": "node apps/control/src/migrate.ts",
+    "start": "node apps/control/src/main.ts",
+    "start:dsh": "node apps/dsh-host/src/main.ts",
+    "start:executor": "node apps/connector-host/src/main.ts",
+    "recover:restrictions": "node apps/control/src/replay-restrictions.ts",
+    "test:dsh": "node --test apps/dsh-host/test/run.test.ts",
+    "acceptance": "node --test --test-concurrency=1 'tests/acceptance/**/*.test.ts'",
+    "test:recovery": "node --test tests/recovery/pitr.test.ts",
+    "test:load": "node tests/load/mixed.ts",
+    "test:isolation": "bash tests/isolation/run.sh"
+  },
+  "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
+    "jose": "6.1.3",
+    "mysql2": "3.23.1",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
