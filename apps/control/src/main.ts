@@ -1,5 +1,6 @@
 import { localIdentity } from "./http/local-identity.ts";
 import { controlServer } from "./http/server.ts";
+import { initMigration } from "./migrate.ts";
 import { IngressStore } from "./modules/ingress/store.ts";
 import { PollStore } from "./modules/ingress/poll-store.ts";
 import { TicketRuntime } from "./modules/execution/runtime.ts";
@@ -30,6 +31,7 @@ import { fairPass } from "./platform/fair-pass.ts";
 import { fileRecoveryAccess, recoveryConfigSchema } from "./platform/recovery/access.ts";
 import type { RecoveryDirection } from "./platform/recovery/access.ts";
 import { workspaceStatus } from "./platform/workspace-status.ts";
+import type { RowDataPacket } from "mysql2/promise";
 
 const database = process.env.SUPER_AGENT_DATABASE_URL;
 const principals = process.env.SUPER_AGENT_LOCAL_PRINCIPALS;
@@ -94,11 +96,21 @@ const server = controlServer({
     forget: (actor, key, expectedRevision) => forgetPreference(pool, actor, key, expectedRevision),
   },
   async ready() {
-    await pool.query("SELECT 1");
+    try {
+      const [rows] = await pool.execute<RowDataPacket[]>(
+        "SELECT 1 FROM schema_migrations WHERE name = ?",
+        [initMigration],
+      );
+      if (rows.length > 0) return;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ER_NO_SUCH_TABLE")) throw error;
+    }
+    throw new Problem(503, "schema_not_initialized", "Run the database migrations first");
   },
 });
-const port = Number(process.env.PORT ?? 3000);
-server.listen(port, "0.0.0.0", () => {
+const port = z.coerce.number().int().min(0).max(65535).parse(process.env.PORT ?? "3000");
+const host = process.env.SUPER_AGENT_BIND_HOST?.trim() || (local ? "127.0.0.1" : "0.0.0.0");
+server.listen(port, host, () => {
   const address = server.address();
   if (address && typeof address === "object") console.log(`Super Agent control is listening on ${address.port}`);
 });

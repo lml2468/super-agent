@@ -9,7 +9,7 @@ interface MigrationRow extends RowDataPacket {
   digest: string;
 }
 
-const initMigration = "001_init.sql";
+export const initMigration = "001_init.sql";
 // SHA-256 of the sorted [name, digest] pairs from the final development schema.
 const preInitHistoryDigest = "fb09239f67032a7cf84a10d1cfc4d35fb01c6c1ec4033fa5662e2295bd96dcf6";
 const preInitEquivalentSchema = "20f79fe52f0bf8b2bc11f72ebc249322de7e24f48024b8cee0b9ff5da3beba36";

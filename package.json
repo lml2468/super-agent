@@ -1,6 +1,7 @@
 {
   "name": "super-agent",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "engines": {
@@ -10,6 +11,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test 'tests/unit/**/*.test.ts'",
     "test:mysql": "node --test --test-concurrency=1 'tests/mysql/**/*.test.ts'",
+    "test:integration": "bash scripts/with-test-mysql.sh bash -c 'pnpm acceptance && pnpm test:mysql'",
+    "demo": "bash scripts/with-test-mysql.sh pnpm acceptance",
     "check": "pnpm typecheck && pnpm test && pnpm test:dsh",
     "migrate": "node apps/control/src/migrate.ts",
     "start": "node apps/control/src/main.ts",

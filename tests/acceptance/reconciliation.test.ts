@@ -56,7 +56,6 @@ async function waitFor<T>(read: () => Promise<T | undefined>): Promise<T> {
 test("scheduled ticket survives separate control and DSH restarts, exact approval, and a lost external receipt", { timeout: 55_000 }, async () => {
   const url = process.env.SUPER_AGENT_TEST_DATABASE_URL;
   if (!url) throw new Error("SUPER_AGENT_TEST_DATABASE_URL is required");
-  await migrate(url);
   const pool = mysqlPool(url);
   const root = await mkdtemp(join(tmpdir(), "super-agent-acceptance-"));
   const processes: Array<ReturnType<typeof command>> = [];
@@ -79,6 +78,30 @@ test("scheduled ticket survives separate control and DSH restarts, exact approva
       { ...scope, id: randomUUID(), connectorId: timerId, kind: "connector", sha256: hash(srcToken) },
     ];
     const inbound = new IngressStore(pool);
+    const gate = join(root, "gate.json");
+    await writeFile(gate, JSON.stringify({ generation: "acceptance", open: [{ ...scope, direction: "dispatch" }] }), { mode: 0o600 });
+
+    function server(consumerScopes = [scope]) {
+      const process = command("apps/control/src/main.ts", {
+        PORT: "0", SUPER_AGENT_DATABASE_URL: url!,
+        SUPER_AGENT_ENABLE_LOCAL_AUTH: "1", SUPER_AGENT_LOCAL_PRINCIPALS: JSON.stringify(principals),
+        SUPER_AGENT_CONSUMER_SCOPES: JSON.stringify(consumerScopes),
+        SUPER_AGENT_OUTBOUND_POLICY_PATH: gate, SUPER_AGENT_RECOVERY_JOURNAL_DIR: join(root, "journal"),
+      });
+      processes.push(process);
+      return process;
+    }
+    const [tables] = await pool.query<RowDataPacket[]>(
+      "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='schema_migrations'",
+    );
+    if (tables.length === 0) {
+      const probe = server([]);
+      const uninitialized = await fetch(`http://127.0.0.1:${await probe.port()}/health`, { signal: AbortSignal.timeout(5000) });
+      assert.equal(uninitialized.status, 503);
+      assert.equal((await uninitialized.json()).code, "schema_not_initialized");
+      await probe.stop();
+    }
+    await migrate(url);
     await inbound.register(scope, timerId, "Simulated schedule source");
     await inbound.register(scope, providerId, "Simulated output provider");
     await createRule(pool, scope, { connectorId: timerId, eventType: "ledger.due", target: "ticket", businessField: "month", recipientId: id });
@@ -86,24 +109,14 @@ test("scheduled ticket survives separate control and DSH restarts, exact approva
       ownerId: id, sourceId: timerId, eventType: "ledger.due", maximum: 1,
       expiresAt: new Date(Date.now() + 120_000).toISOString(),
     });
-    const gate = join(root, "gate.json");
-    await writeFile(gate, JSON.stringify({ generation: "acceptance", open: [{ ...scope, direction: "dispatch" }] }), { mode: 0o600 });
     const permissionId = await new EffectStore(pool, fileOutboundPolicy(gate)).allow(scope, {
       connectorId: providerId, capability: "artifact.publish", version: 1, target: "safe-test-report",
     });
-
-    function server() {
-      const process = command("apps/control/src/main.ts", {
-        PORT: "0", SUPER_AGENT_DATABASE_URL: url!,
-        SUPER_AGENT_ENABLE_LOCAL_AUTH: "1", SUPER_AGENT_LOCAL_PRINCIPALS: JSON.stringify(principals),
-        SUPER_AGENT_CONSUMER_SCOPES: JSON.stringify([scope]),
-        SUPER_AGENT_OUTBOUND_POLICY_PATH: gate, SUPER_AGENT_RECOVERY_JOURNAL_DIR: join(root, "journal"),
-      });
-      processes.push(process);
-      return process;
-    }
     let control = server();
     let origin = `http://127.0.0.1:${await control.port()}`;
+    const health = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { status: "ready" });
     const any = <T>(value: unknown) => value as T;
     async function send(path: string, token: string, body?: unknown) {
       const response = await fetch(origin + path, {
