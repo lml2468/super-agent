@@ -36,6 +36,14 @@ async function connector() {
   return { scope, connectorId };
 }
 
+async function mysqlUtcNow(): Promise<string> {
+  const [[time]] = await pool.query<Array<RowDataPacket & { utc: string }>>(
+    "SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS utc",
+  );
+  assert(time);
+  return time.utc;
+}
+
 test("authentic HTTP retry, concurrent duplicate acceptance and both work obligations", async () => {
   const { scope, connectorId } = await connector();
   const token = randomUUID();
@@ -929,7 +937,6 @@ test("concurrent evidence shares one signal per occurrence and only higher allow
     signal: { occurrenceField: "occurrence", severityField: "level", deliveryLevels: [1, 2, 3] },
   });
   const provider = randomUUID();
-  const beginning = new Date(Date.now() - 5000).toISOString();
   await inbound.register(scope, provider, "Signal notifications");
   const { EffectStore } = await import("../../apps/control/src/modules/effects/store.ts");
   const { createNoticeGrant, NoticeStore } = await import("../../apps/control/src/modules/attention/notices.ts");
@@ -940,6 +947,7 @@ test("concurrent evidence shares one signal per occurrence and only higher allow
   const accept = (id: string, level: number, occurrence?: string) => inbound.accept(scope, connectorId, {
     ...event, externalId: id, payload: { level, ...(occurrence ? { occurrence } : {}) },
   });
+  const start = await mysqlUtcNow();
   await Promise.all([accept("same-a", 1, "incident-1"), accept("same-b", 1, "incident-1")]);
   await Promise.all([runRuleConsumer(inbound, scope, "attention"), runRuleConsumer(inbound, scope, "attention")]);
   while (await runRuleConsumer(inbound, scope, "attention")) { /* complete any row bypassed by a concurrent lease */ }
@@ -978,14 +986,11 @@ test("concurrent evidence shares one signal per occurrence and only higher allow
   const permit2 = await notices.commitDispatch(scope, escalation.id);
   assert(permit2);
   assert(await notices.consume({ ...scope, connectorId: provider }, escalation.id, permit2));
-  const [time] = await pool.query<Array<RowDataPacket & { cutoff: string }>>(
-    "SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS cutoff",
-  );
-  assert(time[0]);
+  const end = await mysqlUtcNow();
   const { Briefs } = await import("../../apps/control/src/modules/attention/briefs.ts");
   const briefs = new Briefs(pool);
   const viewer = { ...scope, id: recipientId };
-  const briefId = await briefs.freeze(viewer, { policy: "grouped", windowNo: "1", start: beginning, end: time[0].cutoff, zone: "UTC" });
+  const briefId = await briefs.freeze(viewer, { policy: "grouped", windowNo: "1", start, end, zone: "UTC" });
   const brief = await briefs.read(viewer, briefId);
   assert.equal(brief.items.length, 3);
   assert.equal(brief.items.filter((item) => item.disposition === "delivery_unconfirmed").length, 1);
@@ -1092,7 +1097,7 @@ test("a frozen brief omits already announced items and distinguishes unproven so
     connectorId: channel, capability: "notice.deliver", version: 1, target: "oncall",
   });
   await createNoticeGrant(pool, scope, { ruleId, permissionId, remaining: 1, expiresAt: new Date(Date.now() + 60_000).toISOString() });
-  const start = new Date(Date.now() - 1000).toISOString();
+  const start = await mysqlUtcNow();
   await inbound.accept(scope, connectorId, event);
   await runRuleConsumer(inbound, scope, "attention");
   const notices = new NoticeStore(pool, policy);
@@ -1110,7 +1115,7 @@ test("a frozen brief omits already announced items and distinguishes unproven so
   });
   await inbound.accept(scope, connectorId, { ...event, externalId: "second" });
   await runRuleConsumer(inbound, scope, "attention");
-  const end = new Date().toISOString();
+  const end = await mysqlUtcNow();
   const briefs = new Briefs(pool);
   await briefs.recordCoverage({ ...scope, connectorId }, { checkId: randomUUID(), start, end, status: "complete" });
   const window = { policy: "daily", windowNo: "1", start, end, zone: "UTC" };
