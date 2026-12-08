@@ -438,10 +438,14 @@ test("response restores the original turn after the worker releases its lease", 
     id: randomUUID(),
     prompt: "Confirm the ledger period",
     checkpoint: { accountCount: 12 },
-    deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    deadlineAt: new Date(Math.ceil(Date.now() / 1000) * 1000 + 60_000).toISOString(),
   };
   await runtime.yieldForReply(scope, first, request);
   await runtime.yieldForReply(scope, first, request);
+  const changedDeadline = new Date(Date.parse(request.deadlineAt) + 1).toISOString();
+  await assert.rejects(() => runtime.yieldForReply(scope, first, { ...request, deadlineAt: changedDeadline }), {
+    code: "wait_conflict",
+  });
   assert.equal(await runtime.claim(scope, randomUUID()), undefined);
   const command = randomUUID();
   await assert.rejects(() => runtime.answer({ ...owner, id: randomUUID() }, request.id, command, "1", "November"), { status: 404 });

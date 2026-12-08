@@ -684,9 +684,11 @@ export class TicketRuntime {
   }
 
   async #lockWait(db: PoolConnection, scope: Scope, waitId: string): Promise<Wait | undefined> {
+    // MySQL's binary protocol omits the fractional part for whole-second values.
     const [rows] = await db.execute<Wait[]>(
       `SELECT BIN_TO_UUID(w.turn_id) AS turnId,BIN_TO_UUID(w.attempt_id) AS attemptId,w.prompt,w.checkpoint,w.state,
-              w.deadline_at AS deadlineAt,w.revision,BIN_TO_UUID(w.command_id) AS commandId,w.answer_digest AS digest,
+              DATE_FORMAT(w.deadline_at,'%Y-%m-%d %H:%i:%s.%f') AS deadlineAt,
+              w.revision,BIN_TO_UUID(w.command_id) AS commandId,w.answer_digest AS digest,
               BIN_TO_UUID(l.action_id) AS actionId
        FROM turn_waits w LEFT JOIN turn_effect_waits l ON l.tenant_id=w.tenant_id AND l.workspace_id=w.workspace_id AND l.wait_id=w.id
        WHERE w.tenant_id=UUID_TO_BIN(?) AND w.workspace_id=UUID_TO_BIN(?) AND w.id=UUID_TO_BIN(?) FOR UPDATE`,
